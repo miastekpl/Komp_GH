@@ -1,0 +1,50 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.x'
+
+      - name: Install PlatformIO
+        run: |
+          python -m pip install --upgrade pip
+          pip install -U platformio
+
+      - name: Build firmware (PlatformIO)
+        run: |
+          pio run -e esp32-s3-devkitc-1
+
+      - name: Prepare release package
+        run: |
+          mkdir -p release
+          TIMESTAMP=$(date +"%Y%m%d-%H%M%S")
+          TAG=${GITHUB_REF#refs/tags/}
+          ZIPNAME="Komp_GH-${TAG}-$TIMESTAMP.zip"
+          mkdir -p tmp_release
+          cp -r src include data platformio.ini README.md CHANGELOG.md docs tmp_release || true
+          BIN=$(ls .pio/build/*/firmware.bin 2>/dev/null | head -n1 || true)
+          if [ -n "$BIN" ]; then
+            mkdir -p tmp_release/bin
+            cp "$BIN" tmp_release/bin/firmware.bin
+          fi
+          zip -r "release/${ZIPNAME}" tmp_release
+          echo "RELEASE_ZIP=release/${ZIPNAME}" >> $GITHUB_ENV
+
+      - name: Create GitHub Release and upload ZIP
+        uses: ncipollo/release-action@v1
+        with:
+          tag: ${{ github.ref_name }}
+          name: Release ${{ github.ref_name }}
+          files: ${{ env.RELEASE_ZIP }}
